@@ -1,0 +1,123 @@
+from pptx import Presentation
+from pptx.util import Inches as I, Pt
+from pptx.dml.color import RGBColor as R
+from pptx.oxml.ns import qn
+from lxml import etree
+P=Presentation(); P.slide_width=I(13.333); P.slide_height=I(7.5)
+PINK,RED,WHITE,GREEN,GOLD='F8C8D4','A8243A','FFFFFF','2F6B55','FFE08A'
+N=8; O={}
+def add(n,kind,color,st,a=100,text=None,size=0,font='Segoe UI',enter='b',leave='t'):
+    O[n]=dict(k=kind,c=color,st=st,a=a,t=text,s=size,f=font,i=enter,o=leave)
+# stars + snow (parallax)
+for j in range(10):
+    x,y=(j*1.37+.4)%13,(j*2.3+.3)%7
+    add(f'Star{j}',9,WHITE,{s:(x-.07*s,y,.06,.06,0) for s in range(1,9)},60)
+# tree: one state per slide (x, y, scale)
+T=[(9.3,1.5,1.35),(12,5.2,.5),(.15,5.2,.5),(11.75,5.3,.5),(11.7,.4,.45),(12,5.3,.5),(.15,.3,.45),(5.3,.25,.8)]
+for n,k,c,dx,dy,w,h in [('Trunk',1,'7A4A32',1.15,3.3,.5,.6),('Tree3',7,GREEN,0,1.9,2.8,1.6),('Tree2',7,'3A7D63',.25,1.05,2.3,1.5),('Tree1',7,'468F72',.55,.3,1.7,1.35),('TopStar',92,GOLD,1.12,0,.55,.55)]:
+    add(n,k,c,{i+1:(x+dx*s,y+dy*s,w*s,h*s,0) for i,(x,y,s) in enumerate(T)})
+def card(i,states,text,enter,leave,color=WHITE):
+    add(f'CardBg{i}',5,color,states,94,enter=enter,leave=leave)
+    w=next(iter(states.values()))[2]
+    add(f'CardText{i}',0,RED,{s:(x+.3,y+.3,w-.6,h-.5,0) for s,(x,y,_,h,_) in states.items()},text=text,size=24,enter=enter,leave=leave)
+def img(i,states,text,enter,leave):
+    add(f'Img_{i}',5,PINK,states,85,enter=enter,leave=leave)
+    add(f'ImgText_{i}',0,RED,{s:(x+.3,y+h/2-.3,5.0,.8,0) for s,(x,y,w,h,_) in states.items()},text='[Khung ảnh 16:9]\n'+text,size=16,enter=enter,leave=leave)
+add('Title',0,PINK,{1:(.8,2.2,8,2.4,0)},text='Gửi em Phương\nyêu của anh',size=60,font='Dancing Script',enter='l',leave='l')
+add('Sub',0,WHITE,{1:(.8,4.9,8,.7,0)},text='Giáng Sinh 2026',size=24,enter='l',leave='l')
+img(1,{2:(.7,1.9,5.6,3.15,0)},'Nụ cười của Phương','l','t')
+card(1,{2:(7,1.7,5.4,3.6,0)},'Giáng sinh này, điều tuyết rơi đẹp nhất không phải là những bông tuyết ngoài kia, mà là nụ cười của em trong tim anh.','r','t')
+img(2,{s:(7,2.1,5.6,3.15,0) for s in (3,4)},'Hai đứa bên nhau','r','r')
+card(2,{3:(.8,2.3,5.4,2.4,0),4:(.8,.9,5.4,2.3,0)},'Cảm ơn em đã đến với anh trong những lúc buồn sầu.','l','l')
+card(3,{4:(.8,3.8,5.4,2.3,0)},'Cảm ơn em đã có mặt cùng anh cả lúc vui vẻ.','b','l',PINK)
+img(3,{5:(3.87,.6,5.6,3.15,0)},'Kỷ niệm 6 tháng của mình','t','t')
+card(4,{5:(1.4,4.5,10.5,1.9,0)},'Cảm ơn em đã đồng hành cùng anh trong 6 tháng vừa qua, cùng anh trải qua nhiều kỷ niệm đáng nhớ.','b','l')
+add('Line',1,PINK,{5:(1.4,4.12,10.5,.04,0)},enter='l',leave='l')
+for m in range(6): add(f'Dot{m+1}',9,GOLD,{5:(1.5+m*2.04,4.03,.22,.22,0)},enter='b',leave='l')
+img(4,{s:(.7,2.1,5.6,3.15,0) for s in (6,7)},'Noel ấm áp của hai đứa','l','l')
+card(5,{6:(7,2.3,5.4,2.5,0),7:(7,.9,5.4,2.3,0)},'Noel này chúc em vui vẻ, cùng anh trải qua một Noel thật đầy ấm áp.','r','r')
+card(6,{7:(7,3.8,5.4,2.5,0)},'Và anh mong em sẽ đồng hành cùng anh thật nhiều mùa Noel nữa.','b','r',PINK)
+add('Final',0,PINK,{8:(1.17,4.2,11,2.3,0)},text='Chúc bé Phương của anh\nmột Giáng sinh tốt lành ❤',size=52,font='Dancing Script')
+
+def off(p,d):
+    x,y,w,h,r=p
+    if d=='l': x=-w-3.3
+    if d=='r': x=16.7
+    if d=='t': y=-h-3.3
+    if d=='b': y=10.8
+    return (x,y,w,h,r)
+ns='xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
+
+
+# ===== HỘP QUÀ dưới gốc cây thông (đi theo cây khi Morph) =====
+def add_gifts(sl, slide_no):
+    tx, ty, k_tree = T[slide_no-1]                    # vị trí và tỉ lệ cây ở slide này
+    # (lệch ngang, rộng, cao, màu hộp, màu nơ) theo đơn vị của cây
+    gifts = [(.12,.55,.46,'A8243A','FFE08A'), (.70,.42,.34,'F8C8D4','A8243A'),
+             (1.68,.48,.38,'FFFFFF','A8243A'), (2.19,.50,.50,'A8243A','FFFFFF')]
+    for k, (dx,w,h,box,rib) in enumerate(gifts):
+        x, y = dx, 3.98 - h
+        parts = [(1,x,y,w,h,box), (1,x-.03,y,w+.06,.11,box), (1,x+w/2-.04,y,.08,h,rib),
+                 (9,x+w/2-.16,y-.11,.16,.12,rib), (9,x+w/2,y-.11,.16,.12,rib)]
+        for m, (kind,px,py,pw,ph,c) in enumerate(parts):
+            sh = sl.shapes.add_shape(kind, I(tx+px*k_tree), I(ty+py*k_tree), I(pw*k_tree), I(ph*k_tree))
+            sh.name = f'!!Gift{k}_{m}'
+            sh.fill.solid(); sh.fill.fore_color.rgb = R.from_string(c)
+            if m == 1: sh.line.color.rgb = R.from_string(rib)
+            else: sh.line.fill.background()
+
+# ===== TUYẾT RƠI LIÊN TỤC: 90 bông, chạy ngay và lặp vô hạn =====
+def fall_effect(tid, spid, path, dur, delay, loop):
+    rep = 'repeatCount="indefinite"' if loop else ''
+    return f'''<p:par><p:cTn id="{tid}" presetID="42" presetClass="path" presetSubtype="0" {rep} fill="hold" nodeType="withEffect"><p:stCondLst><p:cond delay="{delay}"/></p:stCondLst><p:childTnLst><p:animMotion origin="layout" path="{path}" pathEditMode="relative"><p:cBhvr><p:cTn id="{tid+1}" dur="{dur}" fill="hold"/><p:tgtEl><p:spTgt spid="{spid}"/></p:tgtEl><p:attrNameLst><p:attrName>ppt_x</p:attrName><p:attrName>ppt_y</p:attrName></p:attrNameLst></p:cBhvr></p:animMotion></p:childTnLst></p:cTn></p:par>'''
+
+def add_snow(sl):
+    effects, tid = '', 5
+    for j in range(90):
+        d = I(.07 + .04*(j % 3))
+        y0 = (j*1.93) % 7.5                      # rải đều khắp chiều cao slide
+        sh = sl.shapes.add_shape(9, I((j*2.17) % 13.1), I(y0), d, d)
+        sh.name = f'!!Fall{j}'
+        sh.line.fill.background()
+        sh.fill.solid(); sh.fill.fore_color.rgb = R(255,255,255)
+        total = 9000 - 1500*(j % 3)              # thời gian rơi hết một màn hình
+        drift = .03 if j % 2 else -.03
+        up, down = (y0+.3)/7.5, (7.8-y0)/7.5     # khoảng tới mép trên / mép dưới
+        first = int(total*down/(up+down))
+        # Lượt 1: rơi từ vị trí hiện tại xuống đáy
+        effects += fall_effect(tid, sh.shape_id, f'M 0 0 L {drift} {down:.3f} E', first, 0, False)
+        # Sau đó: lặp mãi từ mép trên xuống mép dưới
+        effects += fall_effect(tid+2, sh.shape_id, f'M {-drift} {-up:.3f} L {drift} {down:.3f} E', total, first, True)
+        tid += 4
+    sl._element.append(etree.fromstring(f'''<p:timing {ns}><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst><p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst><p:par><p:cTn id="3" fill="hold"><p:stCondLst><p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond></p:stCondLst><p:childTnLst><p:par><p:cTn id="4" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>{effects}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn><p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>'''))
+for s in range(1,N+1):
+    sl=P.slides.add_slide(P.slide_layouts[6])
+    f=sl.background.fill; f.gradient(); f.gradient_angle=90
+    for g,c in zip(f.gradient_stops,['070B24','23295C']): g.color.rgb=R.from_string(c)
+    for n,o in O.items():
+        st=o['st']
+        if s in st: p=st[s]
+        elif s+1 in st: p=off(st[s+1],o['i'])
+        elif s-1 in st: p=off(st[s-1],o['o'])
+        else: continue
+        x,y,w,h=[I(v) for v in p[:4]]
+        if o['t']:
+            sh=sl.shapes.add_textbox(x,y,w,h); tf=sh.text_frame
+            tf.word_wrap=True; tf.auto_size=0; tf.vertical_anchor=1
+            tf.text=o['t']
+            for q in tf.paragraphs:
+                q.alignment=2 if n.startswith(('ImgText','Final')) else 1
+                q.font.size=Pt(o['s']); q.font.name=o['f']; q.font.color.rgb=R.from_string(o['c'])
+        else:
+            sh=sl.shapes.add_shape(o['k'],x,y,w,h); sh.line.fill.background()
+            sh.fill.solid(); sh.fill.fore_color.rgb=R.from_string(o['c'])
+            if o['a']<100:
+                c=sh.fill._xPr.find(qn('a:solidFill'))[0]
+                etree.SubElement(c,qn('a:alpha')).set('val',str((o['a']-(15 if n.startswith('Star') and s%2 else 0))*1000))
+        sh.name='!!'+n
+    if s>1:
+        x=etree.fromstring(f'<mc:AlternateContent {ns} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main"><mc:Choice Requires="p159"><p:transition spd="slow" p14:dur="2000"><p159:morph option="byObject"/></p:transition></mc:Choice><mc:Fallback><p:transition spd="slow"><p:fade/></p:transition></mc:Fallback></mc:AlternateContent>')
+        sl._element.find(qn('p:clrMapOvr')).addnext(x)
+    add_gifts(sl, s)
+    add_snow(sl)
+P.save('Giang_Sinh_Tuyet_Roi.pptx')
